@@ -1,0 +1,474 @@
+import { useState, useEffect } from 'react';
+import { initialItems } from './mockData';
+import { getComputedItems } from './utils/bomHelpers';
+import DashboardSummary from './components/DashboardSummary';
+import InventoryTable from './components/InventoryTable';
+import AddEditModal from './components/AddEditModal';
+import RelationshipMapper from './components/RelationshipMapper';
+import RawMaterialsInventory from './components/RawMaterialsInventory';
+import ProductionControl from './components/ProductionControl';
+import { 
+  Boxes, 
+  Layers, 
+  GitCompare, 
+  AlertCircle, 
+  CheckCircle2, 
+  Info,
+  X,
+  Package,
+  Wrench,
+  ChevronLeft,
+  ChevronRight
+} from 'lucide-react';
+
+export default function App() {
+  // --- CORE STATE ---
+  const [items, setItems] = useState([]);
+  const [activeTab, setActiveTab] = useState('inventory'); // 'inventory' (final products), 'mapper'
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [selectedRootProductId, setSelectedRootProductId] = useState('ITEM-001'); // Default to ITEM-001 (Bicycle)
+  const [selectedCategory, setSelectedCategory] = useState('ALL'); // 'ALL', 'Sub-Assembly', 'Raw Materials'
+
+  // --- PRODUCTION ORDERS STATE ---
+  const [productionOrders, setProductionOrders] = useState([]);
+
+  // --- MODALS STATE ---
+  const [isAddEditOpen, setIsAddEditOpen] = useState(false);
+  const [editItem, setEditItem] = useState(null);
+
+  // --- TOAST NOTIFICATIONS ---
+  const [toasts, setToasts] = useState([]);
+
+  // Load database items & production orders on mount
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const itemsRes = await fetch('/api/items');
+        if (itemsRes.ok) {
+          const itemsData = await itemsRes.json();
+          setItems(itemsData);
+        } else {
+          console.error("Failed to fetch items");
+        }
+        
+        const ordersRes = await fetch('/api/orders');
+        if (ordersRes.ok) {
+          const ordersData = await ordersRes.json();
+          setProductionOrders(ordersData);
+        } else {
+          console.error("Failed to fetch orders");
+        }
+      } catch (err) {
+        console.error("Failed to load initial data:", err);
+      }
+    };
+    fetchData();
+  }, []);
+
+  // Resolve recursive costs dynamically
+  const computedItems = getComputedItems(items);
+
+  const addToast = (message, type = 'success') => {
+    const id = Date.now();
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 4500);
+  };
+
+  const removeToast = (id) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  };
+
+  // --- HELPERS ---
+  const generateNextId = () => {
+    const ids = items.map(item => {
+      const match = item.id.match(/^ITEM-(\d+)$/);
+      return match ? parseInt(match[1]) : 0;
+    });
+    const maxVal = ids.length > 0 ? Math.max(...ids) : 0;
+    return `ITEM-${(maxVal + 1).toString().padStart(3, '0')}`;
+  };
+
+  const handleSaveItem = async (savedData, updatedAllItems) => {
+    try {
+      if (updatedAllItems) {
+        // Sync the entire items list
+        const res = await fetch('/api/items/sync', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatedAllItems)
+        });
+        if (res.ok) {
+          setItems(updatedAllItems);
+          const isNew = !savedData.id;
+          addToast(
+            isNew 
+              ? `Successfully created item "${savedData.name}" and saved BOM tree.`
+              : `Successfully updated item "${savedData.name}" and saved BOM tree.`,
+            'success'
+          );
+        } else {
+          addToast("Failed to sync items with server.", "error");
+        }
+      } else if (savedData.id) {
+        // Editing item
+        const res = await fetch(`/api/items/${savedData.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(savedData)
+        });
+        if (res.ok) {
+          const updatedItem = await res.json();
+          setItems(prev => prev.map(item => item.id === savedData.id ? updatedItem : item));
+          addToast(`Item "${savedData.name}" updated successfully.`, 'info');
+        } else {
+          addToast("Failed to update item on server.", "error");
+        }
+      } else {
+        // Creating item
+        const newItem = {
+          ...savedData,
+          id: generateNextId()
+        };
+        const res = await fetch('/api/items', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newItem)
+        });
+        if (res.ok) {
+          const created = await res.json();
+          setItems(prev => [...prev, created]);
+          addToast(`Created new item "${created.name}" (${created.id}).`, 'success');
+        } else {
+          addToast("Failed to create item on server.", "error");
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      addToast("Network error saving item.", "error");
+    }
+    setIsAddEditOpen(false);
+    setEditItem(null);
+  };
+
+  const handleDeleteItem = async (itemId) => {
+    const itemToDelete = items.find(i => i.id === itemId);
+    if (!itemToDelete) return;
+
+    if (window.confirm(`Are you sure you want to delete "${itemToDelete.name}" (${itemId})? This will also remove its linkages from all assembly bills of materials.`)) {
+      try {
+        const res = await fetch(`/api/items/${itemId}`, {
+          method: 'DELETE'
+        });
+        if (res.ok) {
+          // Re-fetch all items to ensure local state has the cascaded subcomponent updates
+          const fetchRes = await fetch('/api/items');
+          if (fetchRes.ok) {
+            const data = await fetchRes.json();
+            setItems(data);
+          }
+          addToast(`Item "${itemToDelete.name}" and parent associations deleted.`, 'info');
+        } else {
+          addToast("Failed to delete item on server.", "error");
+        }
+      } catch (err) {
+        console.error(err);
+        addToast("Network error deleting item.", "error");
+      }
+    }
+  };
+
+  const handleUpdateSubComponents = async (parentId, updatedSubs) => {
+    try {
+      const parent = items.find(i => i.id === parentId);
+      if (!parent) return;
+
+      const res = await fetch(`/api/items/${parentId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...parent, subComponents: updatedSubs })
+      });
+      if (res.ok) {
+        const updatedItem = await res.json();
+        setItems(prev => prev.map(item => item.id === parentId ? updatedItem : item));
+        addToast(`BOM linkages for "${parent.name}" updated.`, 'info');
+      } else {
+        addToast("Failed to update BOM linkages on server.", "error");
+      }
+    } catch (err) {
+      console.error(err);
+      addToast("Network error updating BOM linkages.", "error");
+    }
+  };
+
+
+
+  // Determine current viewMode context for AddEditModal and InventoryTable
+  const currentViewMode = 'finished_goods';
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex font-sans overflow-x-hidden">
+      
+      {/* SIDEBAR NAVIGATION */}
+      <aside className={`bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white flex flex-col border-r border-slate-800 shrink-0 min-h-screen sticky top-0 transition-all duration-300 ease-in-out relative z-30 ${
+        isSidebarCollapsed ? 'w-[78px]' : 'w-64'
+      }`}>
+        
+        {/* Toggle Button */}
+        <button
+          type="button"
+          onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+          className="absolute -right-3 top-7 bg-white text-slate-800 hover:text-slate-950 border border-slate-200 rounded-full p-1 shadow-md z-20 hover:scale-110 active:scale-95 transition-all duration-200 cursor-pointer"
+        >
+          {isSidebarCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+        </button>
+
+        {/* Title / Logo */}
+        <div className={`flex items-center border-b border-slate-800/60 mb-6 py-6 transition-all duration-300 ${
+          isSidebarCollapsed ? 'justify-center px-2' : 'space-x-3 px-6'
+        }`}>
+          <div className="bg-gradient-to-tr from-indigo-700 to-indigo-600 p-2.5 rounded-xl text-white shadow-md shadow-indigo-600/30 shrink-0 transform hover:rotate-12 transition-transform duration-200">
+            <Boxes className="h-5 w-5" />
+          </div>
+          {!isSidebarCollapsed && (
+            <div className="min-w-0 transition-all duration-300">
+              <h1 className="text-base font-bold tracking-tight bg-gradient-to-r from-white to-slate-300 bg-clip-text text-transparent truncate font-sans">Antigravity BOM</h1>
+              <p className="text-[9px] text-indigo-400 font-mono tracking-widest uppercase font-bold">Inventory Control</p>
+            </div>
+          )}
+        </div>
+
+        {/* Navigation Tabs */}
+        <nav className={`flex-1 space-y-2 transition-all duration-300 ${isSidebarCollapsed ? 'px-2.5' : 'px-4'}`}>
+          <button
+            onClick={() => setActiveTab('inventory')}
+            className={`w-full flex items-center rounded-xl text-xs font-bold transition-all duration-200 group relative text-left ${
+              isSidebarCollapsed ? 'justify-center p-3.5' : 'gap-3 px-4 py-3.5'
+            } ${
+              activeTab === 'inventory'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
+            }`}
+            title={isSidebarCollapsed ? 'Final Products Catalog' : ''}
+          >
+            <Package className={`h-5 w-5 transition-colors shrink-0 ${activeTab === 'inventory' ? 'text-white' : 'text-slate-400 group-hover:text-white'}`} />
+            {!isSidebarCollapsed && <span className="truncate">Final Products</span>}
+            {activeTab === 'inventory' && !isSidebarCollapsed && (
+              <span className="absolute right-3.5 w-1.5 h-1.5 rounded-full bg-white shadow shadow-white" />
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('raw-materials')}
+            className={`w-full flex items-center rounded-xl text-xs font-bold transition-all duration-200 group relative text-left ${
+              isSidebarCollapsed ? 'justify-center p-3.5' : 'gap-3 px-4 py-3.5'
+            } ${
+              activeTab === 'raw-materials'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
+            }`}
+            title={isSidebarCollapsed ? 'Raw Materials Inventory' : ''}
+          >
+            <Layers className={`h-5 w-5 transition-colors shrink-0 ${activeTab === 'raw-materials' ? 'text-white' : 'text-slate-400 group-hover:text-white'}`} />
+            {!isSidebarCollapsed && <span className="truncate">Raw Materials</span>}
+            {activeTab === 'raw-materials' && !isSidebarCollapsed && (
+              <span className="absolute right-3.5 w-1.5 h-1.5 rounded-full bg-white shadow shadow-white" />
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('production')}
+            className={`w-full flex items-center rounded-xl text-xs font-bold transition-all duration-200 group relative text-left ${
+              isSidebarCollapsed ? 'justify-center p-3.5' : 'gap-3 px-4 py-3.5'
+            } ${
+              activeTab === 'production'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
+            }`}
+            title={isSidebarCollapsed ? 'Production Control' : ''}
+          >
+            <Wrench className={`h-5 w-5 transition-colors shrink-0 ${activeTab === 'production' ? 'text-white' : 'text-slate-400 group-hover:text-white'}`} />
+            {!isSidebarCollapsed && <span className="truncate">Production Control</span>}
+            {activeTab === 'production' && !isSidebarCollapsed && (
+              <span className="absolute right-3.5 w-1.5 h-1.5 rounded-full bg-white shadow shadow-white" />
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('mapper')}
+            className={`w-full flex items-center rounded-xl text-xs font-bold transition-all duration-200 group relative text-left ${
+              isSidebarCollapsed ? 'justify-center p-3.5' : 'gap-3 px-4 py-3.5'
+            } ${
+              activeTab === 'mapper'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
+            }`}
+            title={isSidebarCollapsed ? 'Relationship Mapper' : ''}
+          >
+            <GitCompare className={`h-5 w-5 transition-colors shrink-0 ${activeTab === 'mapper' ? 'text-white' : 'text-slate-400 group-hover:text-white'}`} />
+            {!isSidebarCollapsed && <span className="truncate">Relationship Mapper</span>}
+            {activeTab === 'mapper' && !isSidebarCollapsed && (
+              <span className="absolute right-3.5 w-1.5 h-1.5 rounded-full bg-white shadow shadow-white" />
+            )}
+          </button>
+        </nav>
+
+        {/* Sidebar Footer */}
+        <div className={`border-t border-slate-800/60 mt-auto transition-all duration-300 ${isSidebarCollapsed ? 'p-2' : 'p-4'}`}>
+          <div className={`flex items-center bg-slate-900/60 rounded-xl border border-slate-800/50 transition-all duration-300 ${
+            isSidebarCollapsed ? 'justify-center p-2' : 'gap-3 px-3.5 py-2.5'
+          }`}>
+            <div className="h-8.5 w-8.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center font-black text-xs font-mono select-none shrink-0">
+              AG
+            </div>
+            {!isSidebarCollapsed && (
+              <div className="text-left min-w-0 transition-all duration-300">
+                <p className="text-xs font-bold text-white leading-none truncate font-sans">Antigravity Sys</p>
+                <p className="text-[9px] text-slate-400 mt-1 leading-none font-mono">v1.2.0 &bull; Enterprise</p>
+              </div>
+            )}
+          </div>
+        </div>
+
+      </aside>
+
+      {/* MAIN CONTAINER */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+        
+        {/* Top Header inside main area for branding & tab title context */}
+        <header className="bg-white border-b border-slate-200 h-20 shrink-0 flex items-center justify-between px-8 select-none shadow-sm z-10">
+          <div>
+            <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest font-mono">
+              <span>BOM Dashboard</span>
+              <span>&bull;</span>
+              <span className="text-indigo-600 font-bold">
+                {activeTab === 'inventory' && 'Final Goods'}
+                {activeTab === 'raw-materials' && 'Raw Materials'}
+                {activeTab === 'production' && 'Manufacturing Queue'}
+                {activeTab === 'mapper' && 'BOM Links'}
+              </span>
+            </div>
+            <h2 className="text-lg font-extrabold text-slate-900 capitalize tracking-tight font-sans mt-0.5">
+              {activeTab === 'inventory' && 'Final Products Catalog & BOM'}
+              {activeTab === 'raw-materials' && 'Raw Materials & Parts Inventory'}
+              {activeTab === 'production' && 'Production Control Dashboard'}
+              {activeTab === 'mapper' && 'BOM Relationship Mapper'}
+            </h2>
+          </div>
+          
+          <div className="flex items-center space-x-2.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider font-mono bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-lg shadow-sm">
+              Live Database Connected
+            </span>
+          </div>
+        </header>
+
+        {/* Content Panel */}
+        <main className="flex-1 px-8 py-8 overflow-y-auto">
+          {activeTab === 'inventory' && (
+            <div className="space-y-6">
+              <DashboardSummary 
+                allItems={computedItems}
+                viewMode="finished_goods"
+                selectedRootProductId={selectedRootProductId}
+                selectedCategory={selectedCategory}
+                setSelectedCategory={setSelectedCategory}
+              />
+              <InventoryTable 
+                items={computedItems}
+                selectedCategory={selectedCategory}
+                setSelectedCategory={setSelectedCategory}
+                selectedRootProductId={selectedRootProductId}
+                setSelectedRootProductId={setSelectedRootProductId}
+                viewMode={currentViewMode}
+                onEditItem={(item) => {
+                  setEditItem(item);
+                  setIsAddEditOpen(true);
+                }}
+                onDeleteItem={handleDeleteItem}
+                onOpenAddItemModal={() => {
+                  setEditItem(null);
+                  setIsAddEditOpen(true);
+                }}
+              />
+            </div>
+          )}
+
+          {activeTab === 'raw-materials' && (
+            <RawMaterialsInventory 
+              items={computedItems}
+              setItems={setItems}
+              addToast={addToast}
+            />
+          )}
+
+          {activeTab === 'production' && (
+            <ProductionControl 
+              items={computedItems}
+              setItems={setItems}
+              productionOrders={productionOrders}
+              setProductionOrders={setProductionOrders}
+              addToast={addToast}
+            />
+          )}
+
+          {activeTab === 'mapper' && (
+            <RelationshipMapper 
+              items={computedItems}
+              onUpdateSubComponents={handleUpdateSubComponents}
+            />
+          )}
+        </main>
+        
+        {/* FOOTER */}
+        <footer className="bg-white border-t border-slate-200/60 py-4 text-center text-[10px] text-slate-400 mt-auto shrink-0 select-none">
+          Antigravity Bill of Materials (BOM) Inventory Control Dashboard &bull; Google DeepMind Pair Programming
+        </footer>
+
+      </div>
+
+      {/* --- FLOATING MODALS --- */}
+      <AddEditModal 
+        isOpen={isAddEditOpen}
+        onClose={() => {
+          setIsAddEditOpen(false);
+          setEditItem(null);
+        }}
+        onSave={handleSaveItem}
+        editItem={editItem}
+        allItems={items}
+        viewMode={currentViewMode}
+      />
+
+      {/* --- TOASTS NOTIFICATIONS BANNER --- */}
+      <div className="fixed bottom-5 right-5 z-55 flex flex-col gap-2 max-w-sm w-full">
+        {toasts.map(toast => (
+          <div 
+            key={toast.id}
+            className={`p-4 rounded-xl border shadow-lg flex items-start justify-between gap-3 animate-slide-in transition-all duration-300 ${
+              toast.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' :
+              toast.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' :
+              'bg-indigo-50 border-indigo-200 text-indigo-800'
+            }`}
+          >
+            <div className="flex gap-2.5 items-start">
+              {toast.type === 'success' && <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />}
+              {toast.type === 'error' && <AlertCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />}
+              {toast.type === 'info' && <Info className="h-5 w-5 text-indigo-600 shrink-0 mt-0.5" />}
+              <span className="text-sm font-semibold">{toast.message}</span>
+            </div>
+            <button 
+              onClick={() => removeToast(toast.id)}
+              className="text-slate-400 hover:text-slate-600 p-0.5 rounded transition"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+      </div>
+
+    </div>
+  );
+}

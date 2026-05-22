@@ -18,10 +18,21 @@ import {
   Package,
   Wrench,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Lock,
+  User,
+  LogOut
 } from 'lucide-react';
 
 export default function App() {
+  // --- AUTHENTICATION STATE ---
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    return localStorage.getItem('bdl_authenticated') === 'true';
+  });
+  const [usernameInput, setUsernameInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [loginError, setLoginError] = useState('');
+
   // --- CORE STATE ---
   const [items, setItems] = useState([]);
   const [activeTab, setActiveTab] = useState('inventory'); // 'inventory' (final products), 'mapper'
@@ -78,6 +89,27 @@ export default function App() {
 
   const removeToast = (id) => {
     setToasts(prev => prev.filter(t => t.id !== id));
+  };
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (usernameInput.trim().toLowerCase() === 'admin' && passwordInput === 'admin') {
+      setIsAuthenticated(true);
+      localStorage.setItem('bdl_authenticated', 'true');
+      setLoginError('');
+      addToast('Welcome back, Admin! Access granted.', 'success');
+    } else {
+      setLoginError('Invalid corporate credentials. Please try again.');
+      addToast('Access denied: Invalid credentials.', 'error');
+    }
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    localStorage.removeItem('bdl_authenticated');
+    setUsernameInput('');
+    setPasswordInput('');
+    addToast('You have been securely logged out.', 'info');
   };
 
   // --- HELPERS ---
@@ -207,6 +239,138 @@ export default function App() {
   // Determine current viewMode context for AddEditModal and InventoryTable
   const currentViewMode = 'finished_goods';
 
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center relative overflow-hidden font-sans">
+        {/* Background Glowing Gradients */}
+        <div className="absolute top-1/4 left-1/4 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-indigo-500/10 rounded-full blur-[100px] pointer-events-none" />
+        <div className="absolute bottom-1/4 right-1/4 translate-x-1/2 translate-y-1/2 w-96 h-96 bg-emerald-500/10 rounded-full blur-[100px] pointer-events-none" />
+        
+        {/* Login Container */}
+        <div className="w-full max-w-md p-8 relative z-10">
+          {/* Brand Logo & Name */}
+          <div className="flex flex-col items-center mb-8">
+            <div className="bg-gradient-to-tr from-indigo-600 to-violet-600 p-4 rounded-2xl text-white shadow-xl shadow-indigo-600/20 transform hover:scale-105 transition-transform duration-300 mb-4 flex items-center justify-center">
+              <svg viewBox="0 0 24 24" className="h-10 w-10 text-white" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" className="opacity-25" />
+                <path d="M4 20C8 17 12 12 16 9" className="text-indigo-200" strokeWidth="2.5" />
+                <path d="M8 20C11 18 14 14 17 11" className="opacity-40" strokeWidth="1.5" />
+                <path d="M15 10l6-6-2 5-2 2-2-1z" fill="currentColor" stroke="none" />
+                <path d="M14 11l-2 2 1-3z" fill="currentColor" stroke="none" />
+              </svg>
+            </div>
+            <h1 className="text-2xl font-black tracking-tight text-white font-sans text-center">
+              BHARAT DYNAMICS LIMITED
+            </h1>
+            <p className="text-xs text-indigo-400 font-mono tracking-widest uppercase font-bold mt-1">
+              BOM Portal Access Gate
+            </p>
+          </div>
+
+          {/* Glassmorphic Login Card */}
+          <div className="backdrop-blur-xl bg-slate-900/60 border border-slate-800/80 rounded-3xl p-8 shadow-2xl shadow-slate-950/80 transition-all duration-300">
+            <h2 className="text-lg font-bold text-slate-100 mb-6 flex items-center gap-2">
+              <Lock className="h-5 w-5 text-indigo-400" />
+              <span>Secure Authentication</span>
+            </h2>
+
+            <form onSubmit={handleLogin} className="space-y-6">
+              {loginError && (
+                <div className="flex gap-2.5 items-start p-3.5 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-300 text-xs font-semibold animate-pulse">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              {/* Username Field */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Username</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                    <User className="h-4 w-4" />
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(e.target.value)}
+                    placeholder="Enter corporate username"
+                    className="w-full bg-slate-950/40 border border-slate-800 focus:border-indigo-500 rounded-xl py-3 pl-11 pr-4 text-sm text-slate-100 placeholder-slate-600 outline-none transition-all duration-200 focus:ring-2 focus:ring-indigo-500/20 text-white"
+                  />
+                </div>
+              </div>
+
+              {/* Password Field */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Password</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                    <Lock className="h-4 w-4" />
+                  </div>
+                  <input
+                    type="password"
+                    required
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Enter security password"
+                    className="w-full bg-slate-950/40 border border-slate-800 focus:border-indigo-500 rounded-xl py-3 pl-11 pr-4 text-sm text-slate-100 placeholder-slate-600 outline-none transition-all duration-200 focus:ring-2 focus:ring-indigo-500/20 text-white"
+                  />
+                </div>
+              </div>
+
+              {/* Login Button */}
+              <button
+                type="submit"
+                className="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-lg shadow-indigo-600/30 hover:shadow-indigo-500/40 transition-all duration-200 transform active:scale-98 hover:-translate-y-0.5 cursor-pointer mt-2"
+              >
+                Authenticate &amp; Enter
+              </button>
+            </form>
+
+            {/* Credentials tip */}
+            <div className="mt-6 border-t border-slate-800/50 pt-4 text-center">
+              <span className="text-[10px] text-slate-500">
+                Authorized access only. Default credentials: <code className="font-mono text-indigo-400 bg-indigo-500/5 px-1.5 py-0.5 rounded border border-indigo-500/10">admin</code> / <code className="font-mono text-indigo-400 bg-indigo-500/5 px-1.5 py-0.5 rounded border border-indigo-500/10">admin</code>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="absolute bottom-5 text-center text-[10px] text-slate-600 select-none">
+          Bharat Dynamics Limited &bull; Secure Systems Portal
+        </div>
+
+        {/* Toast notifications on Login page */}
+        <div className="fixed bottom-5 right-5 z-55 flex flex-col gap-2 max-w-sm w-full">
+          {toasts.map(toast => (
+            <div 
+              key={toast.id}
+              className={`p-4 rounded-xl border shadow-lg flex items-start justify-between gap-3 animate-slide-in transition-all duration-300 ${
+                toast.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' :
+                toast.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' :
+                'bg-indigo-50 border-indigo-200 text-indigo-800'
+              }`}
+            >
+              <div className="flex gap-2.5 items-start">
+                {toast.type === 'success' && <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />}
+                {toast.type === 'error' && <AlertCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />}
+                {toast.type === 'info' && <Info className="h-5 w-5 text-indigo-600 shrink-0 mt-0.5" />}
+                <span className="text-sm font-semibold">{toast.message}</span>
+              </div>
+              <button 
+                onClick={() => removeToast(toast.id)}
+                className="text-slate-400 hover:text-slate-600 p-0.5 rounded transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex font-sans overflow-x-hidden">
       
@@ -326,19 +490,39 @@ export default function App() {
 
         {/* Sidebar Footer */}
         <div className={`border-t border-slate-800/60 mt-auto transition-all duration-300 ${isSidebarCollapsed ? 'p-2' : 'p-4'}`}>
-          <div className={`flex items-center bg-slate-900/60 rounded-xl border border-slate-800/50 transition-all duration-300 ${
+          <div className={`flex items-center justify-between bg-slate-900/60 rounded-xl border border-slate-800/50 transition-all duration-300 ${
             isSidebarCollapsed ? 'justify-center p-2' : 'gap-3 px-3.5 py-2.5'
           }`}>
-            <div className="h-8.5 w-8.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center font-black text-xs font-mono select-none shrink-0">
-              BDL
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-8.5 w-8.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center font-black text-xs font-mono select-none shrink-0">
+                BDL
+              </div>
+              {!isSidebarCollapsed && (
+                <div className="text-left min-w-0 transition-all duration-300">
+                  <p className="text-xs font-bold text-white leading-none truncate font-sans">BDL Systems</p>
+                  <p className="text-[9px] text-slate-400 mt-1 leading-none font-mono">v1.2.0 &bull; Enterprise</p>
+                </div>
+              )}
             </div>
             {!isSidebarCollapsed && (
-              <div className="text-left min-w-0 transition-all duration-300">
-                <p className="text-xs font-bold text-white leading-none truncate font-sans">BDL Systems</p>
-                <p className="text-[9px] text-slate-400 mt-1 leading-none font-mono">v1.2.0 &bull; Enterprise</p>
-              </div>
+              <button
+                onClick={handleLogout}
+                className="text-slate-400 hover:text-rose-400 p-1.5 rounded-lg hover:bg-slate-800 transition duration-200 cursor-pointer flex items-center justify-center"
+                title="Logout Securely"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
             )}
           </div>
+          {isSidebarCollapsed && (
+            <button
+              onClick={handleLogout}
+              className="w-full mt-2 flex justify-center items-center text-slate-400 hover:text-rose-400 p-2.5 rounded-xl hover:bg-slate-800 transition duration-200 cursor-pointer"
+              title="Logout Securely"
+            >
+              <LogOut className="h-5 w-5" />
+            </button>
+          )}
         </div>
 
       </aside>

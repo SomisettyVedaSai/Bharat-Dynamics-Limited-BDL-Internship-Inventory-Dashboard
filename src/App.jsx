@@ -228,12 +228,22 @@ export default function App() {
         <div className={`flex items-center border-b border-slate-800/60 mb-6 py-6 transition-all duration-300 ${
           isSidebarCollapsed ? 'justify-center px-2' : 'space-x-3 px-6'
         }`}>
-          <div className="bg-gradient-to-tr from-indigo-700 to-indigo-600 p-2.5 rounded-xl text-white shadow-md shadow-indigo-600/30 shrink-0 transform hover:rotate-12 transition-transform duration-200">
-            <Boxes className="h-5 w-5" />
+          <div className="bg-gradient-to-tr from-indigo-700 to-indigo-600 p-2.5 rounded-xl text-white shadow-md shadow-indigo-600/30 shrink-0 transform hover:rotate-12 transition-transform duration-200 flex items-center justify-center">
+            <svg viewBox="0 0 24 24" className="h-5.5 w-5.5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              {/* Outer circular ring representing shield/defense */}
+              <circle cx="12" cy="12" r="10" className="opacity-25" />
+              {/* Trajectory sweep path */}
+              <path d="M4 20C8 17 12 12 16 9" className="text-indigo-200" strokeWidth="2.5" />
+              <path d="M8 20C11 18 14 14 17 11" className="opacity-40" strokeWidth="1.5" />
+              {/* Stylized flying projectile (missile/arrow) */}
+              <path d="M15 10l6-6-2 5-2 2-2-1z" fill="currentColor" stroke="none" />
+              {/* Tail fin */}
+              <path d="M14 11l-2 2 1-3z" fill="currentColor" stroke="none" />
+            </svg>
           </div>
           {!isSidebarCollapsed && (
             <div className="min-w-0 transition-all duration-300">
-              <h1 className="text-base font-bold tracking-tight bg-gradient-to-r from-white to-slate-300 bg-clip-text text-transparent truncate font-sans">Antigravity BOM</h1>
+              <h1 className="text-base font-bold tracking-tight bg-gradient-to-r from-white to-slate-300 bg-clip-text text-transparent truncate font-sans">BDL BOM</h1>
               <p className="text-[9px] text-indigo-400 font-mono tracking-widest uppercase font-bold">Inventory Control</p>
             </div>
           )}
@@ -320,11 +330,11 @@ export default function App() {
             isSidebarCollapsed ? 'justify-center p-2' : 'gap-3 px-3.5 py-2.5'
           }`}>
             <div className="h-8.5 w-8.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center font-black text-xs font-mono select-none shrink-0">
-              AG
+              BDL
             </div>
             {!isSidebarCollapsed && (
               <div className="text-left min-w-0 transition-all duration-300">
-                <p className="text-xs font-bold text-white leading-none truncate font-sans">Antigravity Sys</p>
+                <p className="text-xs font-bold text-white leading-none truncate font-sans">BDL Systems</p>
                 <p className="text-[9px] text-slate-400 mt-1 leading-none font-mono">v1.2.0 &bull; Enterprise</p>
               </div>
             )}
@@ -424,7 +434,7 @@ export default function App() {
         
         {/* FOOTER */}
         <footer className="bg-white border-t border-slate-200/60 py-4 text-center text-[10px] text-slate-400 mt-auto shrink-0 select-none">
-          Antigravity Bill of Materials (BOM) Inventory Control Dashboard &bull; Google DeepMind Pair Programming
+          Bharat Dynamics Limited (BDL) Bill of Materials (BOM) Inventory Control Dashboard &bull; Google DeepMind Pair Programming
         </footer>
 
       </div>

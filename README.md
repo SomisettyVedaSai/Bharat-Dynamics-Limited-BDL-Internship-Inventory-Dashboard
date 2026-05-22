@@ -43,7 +43,7 @@ A full-stack enterprise-grade Bill of Materials (BOM) and Inventory Management D
    Create a `.env` file in the root directory (optional, defaults are set in `server.js`):
    ```env
    PORT=5000
-   MONGODB_URI=mongodb://127.0.0.1:27017/antigravity_bom
+   MONGODB_URI=mongodb://127.0.0.1:27017/bdl_bom
    ```
 
 ---

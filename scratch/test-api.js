@@ -217,6 +217,7 @@ async function runTests() {
     });
     
     console.log(`Transition response status: ${complete3Res.status}`);
+    assert.strictEqual(complete3Res.status, 400, 'MFG-TEST-03 completion should fail with 400');
     const resBody = await complete3Res.json();
     console.log('Shortage validation response:', resBody);
     console.log('');

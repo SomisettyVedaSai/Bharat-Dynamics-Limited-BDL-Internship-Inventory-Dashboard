@@ -10,10 +10,12 @@ import {
   Check, 
   FolderOpen
 } from 'lucide-react';
+import { wouldCreateCycle } from '../utils/bomHelpers';
 
 export default function RelationshipMapper({ 
   items, 
-  onUpdateSubComponents 
+  onUpdateSubComponents,
+  addToast
 }) {
   const [selectedParentId, setSelectedParentId] = useState(items[0]?.id || '');
   const [expandedParents, setExpandedParents] = useState({});
@@ -36,18 +38,6 @@ export default function RelationshipMapper({
     return parent?.subComponents.some(sub => sub.itemId === childId) || false;
   };
 
-  // Helper: detect loops / circular dependency
-  const wouldCreateCycle = (parentId, childId) => {
-    if (parentId === childId) return true;
-    const isDescendant = (pId, cId) => {
-      const childItem = items.find(item => item.id === cId);
-      if (!childItem || !childItem.subComponents) return false;
-      if (childItem.subComponents.some(sub => sub.itemId === pId)) return true;
-      return childItem.subComponents.some(sub => isDescendant(pId, sub.itemId));
-    };
-    return isDescendant(parentId, childId);
-  };
-
   // Filter children that can be mapped to selected parent
   const getAvailableChildren = (parentId) => {
     return items.filter(item => {
@@ -56,7 +46,7 @@ export default function RelationshipMapper({
       // Cannot map if already mapped
       if (isAlreadyMapped(parentId, item.id)) return false;
       // Cannot map if it creates a cycle
-      if (wouldCreateCycle(parentId, item.id)) return false;
+      if (wouldCreateCycle(parentId, item.id, items)) return false;
       return true;
     });
   };
@@ -64,7 +54,11 @@ export default function RelationshipMapper({
   const handleAddMapping = (parentId) => {
     const parsedQty = parseFloat(newQty);
     if (!newSubId || isNaN(parsedQty) || parsedQty <= 0) {
-      alert("Please enter a valid quantity greater than 0.");
+      if (addToast) {
+        addToast("Please enter a valid quantity greater than 0.", "error");
+      } else {
+        alert("Please enter a valid quantity greater than 0.");
+      }
       return;
     }
 
@@ -86,8 +80,13 @@ export default function RelationshipMapper({
     const parent = items.find(item => item.id === parentId);
     if (!parent) return;
 
-    const updatedSubs = parent.subComponents.filter(sub => sub.itemId !== childId);
-    onUpdateSubComponents(parentId, updatedSubs);
+    const childItem = items.find(item => item.id === childId);
+    const childName = childItem ? childItem.name : childId;
+
+    if (window.confirm(`Are you sure you want to remove the link to "${childName}" from "${parent.name}"?`)) {
+      const updatedSubs = parent.subComponents.filter(sub => sub.itemId !== childId);
+      onUpdateSubComponents(parentId, updatedSubs);
+    }
   };
 
   // Find all parent items for a given child item (to prove a child can have multiple parents)

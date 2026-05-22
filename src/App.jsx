@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { initialItems } from './mockData';
 import { getComputedItems } from './utils/bomHelpers';
 import DashboardSummary from './components/DashboardSummary';
 import InventoryTable from './components/InventoryTable';
@@ -8,7 +7,6 @@ import RelationshipMapper from './components/RelationshipMapper';
 import RawMaterialsInventory from './components/RawMaterialsInventory';
 import ProductionControl from './components/ProductionControl';
 import { 
-  Boxes, 
   Layers, 
   GitCompare, 
   AlertCircle, 
@@ -50,34 +48,35 @@ export default function App() {
   // --- TOAST NOTIFICATIONS ---
   const [toasts, setToasts] = useState([]);
 
-  // Load database items & production orders on mount
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const itemsRes = await fetch('/api/items');
-        if (itemsRes.ok) {
-          const itemsData = await itemsRes.json();
-          setItems(itemsData);
-        } else {
-          console.error("Failed to fetch items");
-        }
-        
-        const ordersRes = await fetch('/api/orders');
-        if (ordersRes.ok) {
-          const ordersData = await ordersRes.json();
-          setProductionOrders(ordersData);
-        } else {
-          console.error("Failed to fetch orders");
-        }
-      } catch (err) {
-        console.error("Failed to load initial data:", err);
-      }
-    };
-    fetchData();
-  }, []);
+  // --- LOADING STATE ---
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Resolve recursive costs dynamically
-  const computedItems = getComputedItems(items);
+  // --- UTILITY FETCH HELPERS ---
+  const fetchWithTimeout = async (resource, options = {}) => {
+    const { timeout = 8000 } = options;
+    const controller = new AbortController();
+    const id = setTimeout(() => controller.abort(), timeout);
+    try {
+      const response = await fetch(resource, {
+        ...options,
+        signal: controller.signal
+      });
+      clearTimeout(id);
+      return response;
+    } catch (err) {
+      clearTimeout(id);
+      throw err;
+    }
+  };
+
+  const getErrorMessage = async (res) => {
+    try {
+      const errorData = await res.json();
+      return errorData.message || errorData.error || `Server returned status ${res.status}`;
+    } catch {
+      return `Server returned status ${res.status}`;
+    }
+  };
 
   const addToast = (message, type = 'success') => {
     const id = Date.now();
@@ -90,6 +89,40 @@ export default function App() {
   const removeToast = (id) => {
     setToasts(prev => prev.filter(t => t.id !== id));
   };
+
+  // Load database items & production orders on mount
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const itemsRes = await fetchWithTimeout('/api/items');
+        if (itemsRes.ok) {
+          const itemsData = await itemsRes.json();
+          setItems(itemsData);
+        } else {
+          const errMsg = await getErrorMessage(itemsRes);
+          addToast(`Failed to load items: ${errMsg}`, "error");
+        }
+        
+        const ordersRes = await fetchWithTimeout('/api/orders');
+        if (ordersRes.ok) {
+          const ordersData = await ordersRes.json();
+          setProductionOrders(ordersData);
+        } else {
+          const errMsg = await getErrorMessage(ordersRes);
+          addToast(`Failed to load orders: ${errMsg}`, "error");
+        }
+      } catch (err) {
+        console.error("Failed to load initial data:", err);
+        addToast(`Connection error loading database: ${err.message || err}`, "error");
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
+
+  // Resolve recursive costs dynamically
+  const computedItems = getComputedItems(items);
 
   const handleLogin = (e) => {
     e.preventDefault();
@@ -105,11 +138,13 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    setIsAuthenticated(false);
-    localStorage.removeItem('bdl_authenticated');
-    setUsernameInput('');
-    setPasswordInput('');
-    addToast('You have been securely logged out.', 'info');
+    if (window.confirm("Are you sure you want to securely log out of the BDL BOM Portal?")) {
+      setIsAuthenticated(false);
+      localStorage.removeItem('bdl_authenticated');
+      setUsernameInput('');
+      setPasswordInput('');
+      addToast('You have been securely logged out.', 'info');
+    }
   };
 
   // --- HELPERS ---
@@ -126,7 +161,7 @@ export default function App() {
     try {
       if (updatedAllItems) {
         // Sync the entire items list
-        const res = await fetch('/api/items/sync', {
+        const res = await fetchWithTimeout('/api/items/sync', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(updatedAllItems)
@@ -141,11 +176,12 @@ export default function App() {
             'success'
           );
         } else {
-          addToast("Failed to sync items with server.", "error");
+          const errMsg = await getErrorMessage(res);
+          addToast(`Failed to sync items with server: ${errMsg}`, "error");
         }
       } else if (savedData.id) {
         // Editing item
-        const res = await fetch(`/api/items/${savedData.id}`, {
+        const res = await fetchWithTimeout(`/api/items/${savedData.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(savedData)
@@ -155,7 +191,8 @@ export default function App() {
           setItems(prev => prev.map(item => item.id === savedData.id ? updatedItem : item));
           addToast(`Item "${savedData.name}" updated successfully.`, 'info');
         } else {
-          addToast("Failed to update item on server.", "error");
+          const errMsg = await getErrorMessage(res);
+          addToast(`Failed to update item: ${errMsg}`, "error");
         }
       } else {
         // Creating item
@@ -163,7 +200,7 @@ export default function App() {
           ...savedData,
           id: generateNextId()
         };
-        const res = await fetch('/api/items', {
+        const res = await fetchWithTimeout('/api/items', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(newItem)
@@ -173,12 +210,13 @@ export default function App() {
           setItems(prev => [...prev, created]);
           addToast(`Created new item "${created.name}" (${created.id}).`, 'success');
         } else {
-          addToast("Failed to create item on server.", "error");
+          const errMsg = await getErrorMessage(res);
+          addToast(`Failed to create item: ${errMsg}`, "error");
         }
       }
     } catch (err) {
       console.error(err);
-      addToast("Network error saving item.", "error");
+      addToast(`Network/Timeout error saving item: ${err.message || err}`, "error");
     }
     setIsAddEditOpen(false);
     setEditItem(null);
@@ -190,23 +228,24 @@ export default function App() {
 
     if (window.confirm(`Are you sure you want to delete "${itemToDelete.name}" (${itemId})? This will also remove its linkages from all assembly bills of materials.`)) {
       try {
-        const res = await fetch(`/api/items/${itemId}`, {
+        const res = await fetchWithTimeout(`/api/items/${itemId}`, {
           method: 'DELETE'
         });
         if (res.ok) {
           // Re-fetch all items to ensure local state has the cascaded subcomponent updates
-          const fetchRes = await fetch('/api/items');
+          const fetchRes = await fetchWithTimeout('/api/items');
           if (fetchRes.ok) {
             const data = await fetchRes.json();
             setItems(data);
           }
           addToast(`Item "${itemToDelete.name}" and parent associations deleted.`, 'info');
         } else {
-          addToast("Failed to delete item on server.", "error");
+          const errMsg = await getErrorMessage(res);
+          addToast(`Failed to delete item: ${errMsg}`, "error");
         }
       } catch (err) {
         console.error(err);
-        addToast("Network error deleting item.", "error");
+        addToast(`Network/Timeout error deleting item: ${err.message || err}`, "error");
       }
     }
   };
@@ -216,7 +255,7 @@ export default function App() {
       const parent = items.find(i => i.id === parentId);
       if (!parent) return;
 
-      const res = await fetch(`/api/items/${parentId}`, {
+      const res = await fetchWithTimeout(`/api/items/${parentId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...parent, subComponents: updatedSubs })
@@ -226,11 +265,12 @@ export default function App() {
         setItems(prev => prev.map(item => item.id === parentId ? updatedItem : item));
         addToast(`BOM linkages for "${parent.name}" updated.`, 'info');
       } else {
-        addToast("Failed to update BOM linkages on server.", "error");
+        const errMsg = await getErrorMessage(res);
+        addToast(`Failed to update BOM linkages: ${errMsg}`, "error");
       }
     } catch (err) {
       console.error(err);
-      addToast("Network error updating BOM linkages.", "error");
+      addToast(`Network/Timeout error updating BOM linkages: ${err.message || err}`, "error");
     }
   };
 
@@ -561,58 +601,73 @@ export default function App() {
 
         {/* Content Panel */}
         <main className="flex-1 px-8 py-8 overflow-y-auto">
-          {activeTab === 'inventory' && (
-            <div className="space-y-6">
-              <DashboardSummary 
-                allItems={computedItems}
-                viewMode="finished_goods"
-                selectedRootProductId={selectedRootProductId}
-                selectedCategory={selectedCategory}
-                setSelectedCategory={setSelectedCategory}
-              />
-              <InventoryTable 
-                items={computedItems}
-                selectedCategory={selectedCategory}
-                setSelectedCategory={setSelectedCategory}
-                selectedRootProductId={selectedRootProductId}
-                setSelectedRootProductId={setSelectedRootProductId}
-                viewMode={currentViewMode}
-                onEditItem={(item) => {
-                  setEditItem(item);
-                  setIsAddEditOpen(true);
-                }}
-                onDeleteItem={handleDeleteItem}
-                onOpenAddItemModal={() => {
-                  setEditItem(null);
-                  setIsAddEditOpen(true);
-                }}
-              />
+          {isLoading ? (
+            <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh] text-slate-500 font-medium">
+              <div className="flex flex-col items-center gap-3">
+                <svg className="animate-spin h-10 w-10 text-indigo-600" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+                <span className="text-xs uppercase font-bold tracking-widest text-slate-400 animate-pulse">Loading BDL database...</span>
+              </div>
             </div>
-          )}
+          ) : (
+            <>
+              {activeTab === 'inventory' && (
+                <div className="space-y-6">
+                  <DashboardSummary 
+                    allItems={computedItems}
+                    viewMode="finished_goods"
+                    selectedRootProductId={selectedRootProductId}
+                    selectedCategory={selectedCategory}
+                    setSelectedCategory={setSelectedCategory}
+                  />
+                  <InventoryTable 
+                    items={computedItems}
+                    selectedCategory={selectedCategory}
+                    setSelectedCategory={setSelectedCategory}
+                    selectedRootProductId={selectedRootProductId}
+                    setSelectedRootProductId={setSelectedRootProductId}
+                    viewMode={currentViewMode}
+                    onEditItem={(item) => {
+                      setEditItem(item);
+                      setIsAddEditOpen(true);
+                    }}
+                    onDeleteItem={handleDeleteItem}
+                    onOpenAddItemModal={() => {
+                      setEditItem(null);
+                      setIsAddEditOpen(true);
+                    }}
+                  />
+                </div>
+              )}
 
-          {activeTab === 'raw-materials' && (
-            <RawMaterialsInventory 
-              items={computedItems}
-              setItems={setItems}
-              addToast={addToast}
-            />
-          )}
+              {activeTab === 'raw-materials' && (
+                <RawMaterialsInventory 
+                  items={computedItems}
+                  setItems={setItems}
+                  addToast={addToast}
+                />
+              )}
 
-          {activeTab === 'production' && (
-            <ProductionControl 
-              items={computedItems}
-              setItems={setItems}
-              productionOrders={productionOrders}
-              setProductionOrders={setProductionOrders}
-              addToast={addToast}
-            />
-          )}
+              {activeTab === 'production' && (
+                <ProductionControl 
+                  items={computedItems}
+                  setItems={setItems}
+                  productionOrders={productionOrders}
+                  setProductionOrders={setProductionOrders}
+                  addToast={addToast}
+                />
+              )}
 
-          {activeTab === 'mapper' && (
-            <RelationshipMapper 
-              items={computedItems}
-              onUpdateSubComponents={handleUpdateSubComponents}
-            />
+              {activeTab === 'mapper' && (
+                <RelationshipMapper 
+                  items={computedItems}
+                  onUpdateSubComponents={handleUpdateSubComponents}
+                  addToast={addToast}
+                />
+              )}
+            </>
           )}
         </main>
         
@@ -634,6 +689,7 @@ export default function App() {
         editItem={editItem}
         allItems={items}
         viewMode={currentViewMode}
+        addToast={addToast}
       />
 
       {/* --- TOASTS NOTIFICATIONS BANNER --- */}

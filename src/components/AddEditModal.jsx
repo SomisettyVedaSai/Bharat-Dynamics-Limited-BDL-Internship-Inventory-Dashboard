@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { X, Plus, Trash2, Search, ChevronDown, ChevronRight, Package, Cpu, Layers } from 'lucide-react';
+import { wouldCreateCycle } from '../utils/bomHelpers';
 
 export default function AddEditModal({
   isOpen,
@@ -7,7 +8,8 @@ export default function AddEditModal({
   onSave,
   editItem,
   allItems,
-  viewMode = 'finished_goods'
+  viewMode = 'finished_goods',
+  addToast
 }) {
   // --- CORE STATE ---
   const [name, setName] = useState('');
@@ -23,6 +25,9 @@ export default function AddEditModal({
   
   // Tree UI expansion state
   const [treeExpanded, setTreeExpanded] = useState({});
+
+  // Saving state to prevent double click
+  const [isSaving, setIsSaving] = useState(false);
 
   // State for the "Add Sub-component" overlay modal
   const [addSubOpen, setAddSubOpen] = useState(false);
@@ -55,6 +60,7 @@ export default function AddEditModal({
   useEffect(() => {
     if (!isOpen) {
       lastEditItemIdRef.current = null;
+      setIsSaving(false);
       return;
     }
 
@@ -147,14 +153,7 @@ export default function AddEditModal({
 
   // Cycle detection inside modal local state
   const wouldCreateCycleInLocal = (parentId, childId) => {
-    if (parentId === childId) return true;
-    const isDescendant = (pId, cId) => {
-      const childItem = localItems.find(item => item.id === cId);
-      if (!childItem || !childItem.subComponents) return false;
-      if (childItem.subComponents.some(sub => sub.itemId === pId)) return true;
-      return childItem.subComponents.some(sub => isDescendant(pId, sub.itemId));
-    };
-    return isDescendant(parentId, childId);
+    return wouldCreateCycle(parentId, childId, localItems);
   };
 
   // Generate on-the-fly local IDs
@@ -184,22 +183,38 @@ export default function AddEditModal({
     // Check quantity input first
     const parsedQty = parseFloat(qtyRequiredInput);
     if (isNaN(parsedQty) || parsedQty <= 0) {
-      alert("Quantity required must be a valid number greater than 0.");
+      if (addToast) {
+        addToast("Quantity required must be a valid number greater than 0.", "error");
+      } else {
+        alert("Quantity required must be a valid number greater than 0.");
+      }
       return;
     }
 
     if (isNewComponent) {
       if (!newCompName.trim()) {
-        alert("Please enter a component name.");
+        if (addToast) {
+          addToast("Please enter a component name.", "error");
+        } else {
+          alert("Please enter a component name.");
+        }
         return;
       }
       if (!newCompUnit.trim()) {
-        alert("Please enter a measurement unit (e.g. pcs, kg).");
+        if (addToast) {
+          addToast("Please enter a measurement unit (e.g. pcs, kg).", "error");
+        } else {
+          alert("Please enter a measurement unit (e.g. pcs, kg).");
+        }
         return;
       }
       const parsedCost = parseFloat(newCompUnitCost);
       if (isNaN(parsedCost) || parsedCost < 0) {
-        alert("Unit cost must be a valid non-negative number.");
+        if (addToast) {
+          addToast("Unit cost must be a valid non-negative number.", "error");
+        } else {
+          alert("Unit cost must be a valid non-negative number.");
+        }
         return;
       }
 
@@ -229,7 +244,11 @@ export default function AddEditModal({
       });
     } else {
       if (!selectedCompId) {
-        alert("Please select a component from the list.");
+        if (addToast) {
+          addToast("Please select a component from the list.", "error");
+        } else {
+          alert("Please select a component from the list.");
+        }
         return;
       }
 
@@ -257,30 +276,38 @@ export default function AddEditModal({
     ])
   );
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!name.trim()) return;
+    if (isSaving) return;
 
-    const hasSub = subComponents.length > 0;
-    const finalUnitCost = hasSub ? calculateLocalUnitCost(activeItemId) : parseFloat(unitCost) || 0.0;
+    setIsSaving(true);
+    try {
+      const hasSub = subComponents.length > 0;
+      const finalUnitCost = hasSub ? calculateLocalUnitCost(activeItemId) : parseFloat(unitCost) || 0.0;
 
-    const updatedActiveItem = {
-      id: activeItemId,
-      name: name.trim(),
-      category: category.trim(),
-      quantity: Number(quantity) || 0,
-      unit: unit.trim(),
-      unitCost: finalUnitCost,
-      lowStockThreshold: Number(lowStockThreshold) || 0,
-      subComponents: subComponents
-    };
+      const updatedActiveItem = {
+        id: activeItemId,
+        name: name.trim(),
+        category: category.trim(),
+        quantity: Number(quantity) || 0,
+        unit: unit.trim(),
+        unitCost: finalUnitCost,
+        lowStockThreshold: Number(lowStockThreshold) || 0,
+        subComponents: subComponents
+      };
 
-    // Save final updated list
-    const finalItems = localItems.map(item => 
-      item.id === activeItemId ? updatedActiveItem : item
-    );
+      // Save final updated list
+      const finalItems = localItems.map(item => 
+        item.id === activeItemId ? updatedActiveItem : item
+      );
 
-    onSave(updatedActiveItem, finalItems);
+      await onSave(updatedActiveItem, finalItems);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // RECURSIVE NODE COMPONENT
@@ -509,7 +536,11 @@ export default function AddEditModal({
                     type="button"
                     onClick={() => {
                       if (!editNodeName.trim()) {
-                        alert("Item name cannot be empty.");
+                        if (addToast) {
+                          addToast("Item name cannot be empty.", "error");
+                        } else {
+                          alert("Item name cannot be empty.");
+                        }
                         return;
                       }
                       setLocalItems(prev => prev.map(itm => {
@@ -1020,9 +1051,18 @@ export default function AddEditModal({
             </button>
             <button 
               type="submit"
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm hover:shadow transition"
+              disabled={isSaving}
+              className={`px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm hover:shadow transition flex items-center gap-2 ${
+                isSaving ? 'opacity-50 cursor-not-allowed' : ''
+              }`}
             >
-              {editItem ? 'Save BOM & Close' : 'Create BOM & Close'}
+              {isSaving && (
+                <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+              )}
+              {isSaving ? 'Saving...' : (editItem ? 'Save BOM & Close' : 'Create BOM & Close')}
             </button>
           </div>
         </form>

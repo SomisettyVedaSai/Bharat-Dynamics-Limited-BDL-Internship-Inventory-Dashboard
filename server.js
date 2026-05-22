@@ -228,6 +228,38 @@ app.put('/api/orders/:id', async (req, res) => {
 
       traverse(order.itemId, order.quantity, true);
 
+      // Check for shortages first
+      const shortages = [];
+      for (const [rmId, qty] of Object.entries(reqs.rawMaterials)) {
+        const item = items.find(i => i.id === rmId);
+        if (!item || item.quantity < qty) {
+          shortages.push({
+            id: rmId,
+            name: item ? item.name : rmId,
+            required: qty,
+            available: item ? item.quantity : 0
+          });
+        }
+      }
+      for (const [saId, qty] of Object.entries(reqs.subAssemblies)) {
+        const item = items.find(i => i.id === saId);
+        if (!item || item.quantity < qty) {
+          shortages.push({
+            id: saId,
+            name: item ? item.name : saId,
+            required: qty,
+            available: item ? item.quantity : 0
+          });
+        }
+      }
+
+      if (shortages.length > 0) {
+        return res.status(400).json({
+          error: `Insufficient stock to complete manufacturing. Missing components: ${shortages.map(s => `${s.name} (Need ${s.required}, Have ${s.available})`).join(', ')}`,
+          shortages
+        });
+      }
+
       // Apply updates to DB
       // 1. Deduct raw materials
       for (const [rmId, qty] of Object.entries(reqs.rawMaterials)) {

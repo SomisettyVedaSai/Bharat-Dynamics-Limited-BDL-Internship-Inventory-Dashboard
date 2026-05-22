@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { 
   Wrench, 
   Plus, 
@@ -26,7 +26,9 @@ export default function ProductionControl({
   const [useSubAssemblyStock, setUseSubAssemblyStock] = useState(false);
 
   // Filter list of final products and sub-assemblies (everything except Raw Materials)
-  const manufacturableItems = items.filter(item => item.category !== 'Raw Materials');
+  const manufacturableItems = useMemo(() => {
+    return items.filter(item => item.category !== 'Raw Materials');
+  }, [items]);
 
   useEffect(() => {
     if (selectedProductId && !manufacturableItems.some(item => item.id === selectedProductId)) {
@@ -169,17 +171,16 @@ export default function ProductionControl({
       
       // Critical shortages
       currentShortages.critical.forEach(c => {
-        lowMaterials.push(`- ${c.name}: Need ${c.required} ${c.unit} (Available: ${c.available} ${c.unit})`);
+        lowMaterials.push(`${c.name} (${c.required - c.available} missing)`);
       });
 
       // Safety stock shortages
       currentShortages.safety.forEach(s => {
-        lowMaterials.push(`- ${s.name}: Need ${s.required} ${s.unit} (Available: ${s.available} ${s.unit}, Safety Threshold: ${s.threshold} ${s.unit})`);
+        lowMaterials.push(`${s.name} (${s.threshold - (s.available - s.required)} below safety)`);
       });
 
-      const warningText = `I won't be able to manufacture because stock levels are low.\n\nRequired components:\n${lowMaterials.join('\n')}`;
-      alert(warningText);
-      addToast("Cannot add to queue: Stock levels are below safety thresholds.", "error");
+      const warningText = `Cannot add to queue. Stock levels are low for: ${lowMaterials.join(', ')}`;
+      addToast(warningText, "error");
       return;
     }
 
@@ -214,11 +215,13 @@ export default function ProductionControl({
         addToast(`Manufacturing order ${orderId} added to the queue.`, 'success');
         setQuantity(1);
       } else {
-        addToast("Failed to save manufacturing order.", "error");
+        const errorData = await res.json().catch(() => ({}));
+        const errMsg = errorData.error || errorData.message || `Server returned status ${res.status}`;
+        addToast(`Failed to save manufacturing order: ${errMsg}`, "error");
       }
     } catch (err) {
       console.error(err);
-      addToast("Network error creating production run.", "error");
+      addToast(`Network error creating production run: ${err.message || err}`, "error");
     }
   };
 
@@ -233,11 +236,13 @@ export default function ProductionControl({
           setProductionOrders(prev => prev.filter(o => o.id !== orderId));
           addToast(`Order "${orderId}" removed from history.`, 'info');
         } else {
-          addToast("Failed to delete order from server.", "error");
+          const errorData = await res.json().catch(() => ({}));
+          const errMsg = errorData.error || errorData.message || `Server returned status ${res.status}`;
+          addToast(`Failed to delete order: ${errMsg}`, "error");
         }
       } catch (err) {
         console.error(err);
-        addToast("Network error deleting order.", "error");
+        addToast(`Network error deleting order: ${err.message || err}`, "error");
       }
     }
   };
@@ -249,26 +254,19 @@ export default function ProductionControl({
 
     if (order.status === newStatus) return;
 
+    if (newStatus === 'Cancel Order') {
+      if (!window.confirm(`Are you sure you want to cancel production order "${orderId}"? This action is permanent.`)) {
+        return;
+      }
+    }
+
     if (newStatus === 'Planned' || newStatus === 'In Progress' || newStatus === 'Completed') {
       const reqs = getManufacturingRequirements(order.itemId, order.quantity, items, order.useSubAssemblyStock);
       const shortages = checkShortages(reqs);
 
       if (shortages.hasShortage) {
-        const lowMaterials = [];
-        
-        // Critical shortages
-        shortages.critical.forEach(c => {
-          lowMaterials.push(`- ${c.name}: Need ${c.required} ${c.unit} (Available: ${c.available} ${c.unit})`);
-        });
-
-        // Safety stock shortages
-        shortages.safety.forEach(s => {
-          lowMaterials.push(`- ${s.name}: Need ${s.required} ${s.unit} (Available: ${s.available} ${s.unit}, Safety Stock Threshold: ${s.threshold} ${s.unit})`);
-        });
-
-        const warningText = `I won't be able to manufacture because stock levels are low.\n\nRequired components:\n${lowMaterials.join('\n')}`;
-        alert(warningText);
-        addToast(`Cannot update status: Stock levels are below safety thresholds.`, "error");
+        const lowMaterials = [...shortages.critical, ...shortages.safety].map(c => c.name).join(', ');
+        addToast(`Cannot update status: Stock levels are below safety thresholds for: ${lowMaterials}`, "error");
         return;
       }
     }
@@ -316,11 +314,13 @@ export default function ProductionControl({
           addToast(`Production order status updated to ${newStatus}.`, 'success');
         }
       } else {
-        addToast("Failed to update status on server.", "error");
+        const errorData = await res.json().catch(() => ({}));
+        const errMsg = errorData.error || errorData.message || `Server returned status ${res.status}`;
+        addToast(`Failed to update status: ${errMsg}`, "error");
       }
     } catch (err) {
       console.error(err);
-      addToast("Network error updating status.", "error");
+      addToast(`Network error updating status: ${err.message || err}`, "error");
     }
   };
 
@@ -542,10 +542,11 @@ export default function ProductionControl({
 
               <button
                 type="submit"
+                disabled={currentShortages.hasShortage}
                 className={`w-full py-3 rounded-xl text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-1.5 ${
                   currentShortages.hasShortage
-                    ? 'bg-rose-600 hover:bg-rose-700 focus:ring-rose-500/20'
-                    : 'bg-indigo-600 hover:bg-indigo-700'
+                    ? 'bg-slate-300 text-slate-500 cursor-not-allowed border-slate-200'
+                    : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-600/10 hover:shadow-lg'
                 }`}
               >
                 <Plus className="h-4 w-4" /> Add to Manufacturing Queue

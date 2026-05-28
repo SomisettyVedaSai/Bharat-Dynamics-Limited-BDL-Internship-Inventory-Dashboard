@@ -24,7 +24,9 @@ const productionOrderSchema = new mongoose.Schema({
   totalCost: { type: Number, default: 0 },
   status: { type: String, required: true },
   useSubAssemblyStock: { type: Boolean, default: true },
-  reason: { type: String, default: '' }
+  reason: { type: String, default: '' },
+  startedAt: { type: Date },
+  completedAt: { type: Date }
 }, { timestamps: true });
 
 export const Item = mongoose.model('Item', itemSchema);

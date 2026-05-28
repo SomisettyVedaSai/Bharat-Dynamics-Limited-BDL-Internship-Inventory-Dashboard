@@ -5,6 +5,8 @@ import InventoryTable from './components/InventoryTable';
 import AddEditModal from './components/AddEditModal';
 import RelationshipMapper from './components/RelationshipMapper';
 import RawMaterialsInventory from './components/RawMaterialsInventory';
+import SubAssemblyStock from './components/SubAssemblyStock';
+import ManufacturedGoods from './components/ManufacturedGoods';
 import ProductionControl from './components/ProductionControl';
 import { 
   Layers, 
@@ -19,7 +21,9 @@ import {
   ChevronRight,
   Lock,
   User,
-  LogOut
+  LogOut,
+  Cpu,
+  Factory
 } from 'lucide-react';
 
 export default function App() {
@@ -474,6 +478,24 @@ export default function App() {
           </button>
 
           <button
+            onClick={() => setActiveTab('manufactured-goods')}
+            className={`w-full flex items-center rounded-xl text-xs font-bold transition-all duration-200 group relative text-left ${
+              isSidebarCollapsed ? 'justify-center p-3.5' : 'gap-3 px-4 py-3.5'
+            } ${
+              activeTab === 'manufactured-goods'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
+            }`}
+            title={isSidebarCollapsed ? 'Manufactured Goods' : ''}
+          >
+            <Factory className={`h-5 w-5 transition-colors shrink-0 ${activeTab === 'manufactured-goods' ? 'text-white' : 'text-slate-400 group-hover:text-white'}`} />
+            {!isSidebarCollapsed && <span className="truncate">Manufactured Goods</span>}
+            {activeTab === 'manufactured-goods' && !isSidebarCollapsed && (
+              <span className="absolute right-3.5 w-1.5 h-1.5 rounded-full bg-white shadow shadow-white" />
+            )}
+          </button>
+
+          <button
             onClick={() => setActiveTab('raw-materials')}
             className={`w-full flex items-center rounded-xl text-xs font-bold transition-all duration-200 group relative text-left ${
               isSidebarCollapsed ? 'justify-center p-3.5' : 'gap-3 px-4 py-3.5'
@@ -487,6 +509,24 @@ export default function App() {
             <Layers className={`h-5 w-5 transition-colors shrink-0 ${activeTab === 'raw-materials' ? 'text-white' : 'text-slate-400 group-hover:text-white'}`} />
             {!isSidebarCollapsed && <span className="truncate">Raw Materials</span>}
             {activeTab === 'raw-materials' && !isSidebarCollapsed && (
+              <span className="absolute right-3.5 w-1.5 h-1.5 rounded-full bg-white shadow shadow-white" />
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('sub-assembly-stock')}
+            className={`w-full flex items-center rounded-xl text-xs font-bold transition-all duration-200 group relative text-left ${
+              isSidebarCollapsed ? 'justify-center p-3.5' : 'gap-3 px-4 py-3.5'
+            } ${
+              activeTab === 'sub-assembly-stock'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
+            }`}
+            title={isSidebarCollapsed ? 'Sub-Assembly Stock' : ''}
+          >
+            <Cpu className={`h-5 w-5 transition-colors shrink-0 ${activeTab === 'sub-assembly-stock' ? 'text-white' : 'text-slate-400 group-hover:text-white'}`} />
+            {!isSidebarCollapsed && <span className="truncate">Sub-Assembly Stock</span>}
+            {activeTab === 'sub-assembly-stock' && !isSidebarCollapsed && (
               <span className="absolute right-3.5 w-1.5 h-1.5 rounded-full bg-white shadow shadow-white" />
             )}
           </button>
@@ -578,14 +618,18 @@ export default function App() {
               <span>&bull;</span>
               <span className="text-indigo-600 font-bold">
                 {activeTab === 'inventory' && 'Final Goods'}
+                {activeTab === 'manufactured-goods' && 'Manufactured Goods'}
                 {activeTab === 'raw-materials' && 'Raw Materials'}
+                {activeTab === 'sub-assembly-stock' && 'Sub-Assembly Stock'}
                 {activeTab === 'production' && 'Manufacturing Queue'}
                 {activeTab === 'mapper' && 'BOM Links'}
               </span>
             </div>
             <h2 className="text-lg font-extrabold text-slate-900 capitalize tracking-tight font-sans mt-0.5">
               {activeTab === 'inventory' && 'Final Products Catalog & BOM'}
+              {activeTab === 'manufactured-goods' && 'Manufactured Goods Analytics'}
               {activeTab === 'raw-materials' && 'Raw Materials & Parts Inventory'}
+              {activeTab === 'sub-assembly-stock' && 'Sub-Assembly Stock & Valuation'}
               {activeTab === 'production' && 'Production Control Dashboard'}
               {activeTab === 'mapper' && 'BOM Relationship Mapper'}
             </h2>
@@ -647,6 +691,21 @@ export default function App() {
                   items={computedItems}
                   setItems={setItems}
                   addToast={addToast}
+                />
+              )}
+
+              {activeTab === 'sub-assembly-stock' && (
+                <SubAssemblyStock 
+                  items={computedItems}
+                  setItems={setItems}
+                  addToast={addToast}
+                />
+              )}
+
+              {activeTab === 'manufactured-goods' && (
+                <ManufacturedGoods 
+                  items={computedItems}
+                  productionOrders={productionOrders}
                 />
               )}
 

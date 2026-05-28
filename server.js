@@ -42,6 +42,8 @@ async function seedDatabase() {
           totalCost: 300,
           status: "Completed",
           createdAt: new Date("2026-05-20T10:15:00Z"),
+          startedAt: new Date("2026-05-20T10:15:00Z"),
+          completedAt: new Date("2026-05-20T10:45:00Z"),
           useSubAssemblyStock: true,
           reason: ""
         },
@@ -157,6 +159,12 @@ app.get('/api/orders', async (req, res) => {
 app.post('/api/orders', async (req, res) => {
   try {
     const orderData = req.body;
+    if (orderData.status === 'In Progress') {
+      orderData.startedAt = new Date();
+    } else if (orderData.status === 'Completed') {
+      orderData.startedAt = new Date();
+      orderData.completedAt = new Date();
+    }
     const newOrder = new ProductionOrder(orderData);
     await newOrder.save();
     res.status(201).json(newOrder);
@@ -180,6 +188,15 @@ app.put('/api/orders/:id', async (req, res) => {
     order.status = status;
     if (reason !== undefined) {
       order.reason = reason;
+    }
+
+    if (status === 'In Progress' && !order.startedAt) {
+      order.startedAt = new Date();
+    } else if (status === 'Completed') {
+      if (!order.startedAt) {
+        order.startedAt = new Date();
+      }
+      order.completedAt = new Date();
     }
 
     // If order was not Completed before, and is being set to Completed now
